@@ -1048,6 +1048,9 @@ app.post('/send-media', async (req, res) => {
         break;
     }
 
+    if (Array.isArray(req.body.mentions) && req.body.mentions.length && msgPayload) {
+      msgPayload.mentions = req.body.mentions;
+    }
     const sent = await sendWithTimeout(chatId, msgPayload);
     trackSentMessageId(sent);
     messageStore.remember(sent);

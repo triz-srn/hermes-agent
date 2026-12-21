@@ -179,7 +179,7 @@ export function buildTextSendPayload(text, { replyTo, messageStore, mentions } =
   const content = { text };
   const options = {};
   if (Array.isArray(mentions) && mentions.length) {
-    options.mentions = mentions;
+    content.mentions = mentions;
   }
   const quoted = messageStore?.get(replyTo);
   if (quoted?.key && quoted?.message) {
