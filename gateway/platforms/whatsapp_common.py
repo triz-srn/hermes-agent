@@ -102,6 +102,31 @@ class WhatsAppBehaviorMixin:
             raw = _get_wsecret("WHATSAPP_FREE_RESPONSE_CHATS", default="") or ""
         return self._coerce_allow_list(raw)
 
+    def _whatsapp_free_response_senders(self) -> set[str]:
+        """Senders whose group messages are processed without a mention."""
+        raw = self.config.extra.get("free_response_senders")
+        if raw is None:
+            raw = _get_wsecret("WHATSAPP_FREE_RESPONSE_SENDERS", default="") or ""
+        return self._coerce_allow_list(raw)
+
+    def _message_is_from_free_response_sender(self, data: Dict[str, Any]) -> bool:
+        senders = self._whatsapp_free_response_senders()
+        if not senders:
+            return False
+        cands = set()
+        for key in ("senderId", "participant", "senderPn", "from"):
+            val = str(data.get(key) or "").strip()
+            if val:
+                cands.add(val)
+                if "@" in val:
+                    cands.add(val.split("@", 1)[0])
+        wanted = set()
+        for s in senders:
+            wanted.add(s)
+            if "@" in s:
+                wanted.add(s.split("@", 1)[0])
+        return bool(cands & wanted)
+
     @staticmethod
     def _coerce_allow_list(raw) -> set[str]:
         """Parse allow_from / group_allow_from from config (list) or env var (CSV)."""
@@ -299,6 +324,8 @@ class WhatsAppBehaviorMixin:
             return False
         # Group messages: check mention / free-response settings
         if chat_id in self._whatsapp_free_response_chats() or not self._whatsapp_require_mention():
+            return True
+        if self._message_is_from_free_response_sender(data):
             return True
         return (
             str(data.get("body") or "").strip().startswith("/")

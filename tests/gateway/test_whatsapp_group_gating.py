@@ -5,7 +5,8 @@ from gateway.config import Platform, PlatformConfig, load_gateway_config
 
 
 def _make_adapter(require_mention=None, mention_patterns=None, free_response_chats=None,
-                  dm_policy=None, allow_from=None, group_policy=None, group_allow_from=None):
+                  dm_policy=None, allow_from=None, group_policy=None, group_allow_from=None,
+                  free_response_senders=None):
     from plugins.platforms.whatsapp.adapter import WhatsAppAdapter
 
     extra = {}
@@ -15,6 +16,8 @@ def _make_adapter(require_mention=None, mention_patterns=None, free_response_cha
         extra["mention_patterns"] = mention_patterns
     if free_response_chats is not None:
         extra["free_response_chats"] = free_response_chats
+    if free_response_senders is not None:
+        extra["free_response_senders"] = free_response_senders
     if dm_policy is not None:
         extra["dm_policy"] = dm_policy
     if allow_from is not None:
@@ -228,5 +231,31 @@ def test_broadcast_filter_runs_before_allowlist():
         senderId="34612345678@s.whatsapp.net",
     )
     assert adapter._should_process_message(msg) is False
+
+
+def test_free_response_sender_bypasses_mention_gate():
+    """Sender in free_response_senders is processed in groups without a mention."""
+    adapter = _make_adapter(
+        require_mention=True,
+        group_policy="allowlist",
+        group_allow_from=["120363001234567890@g.us"],
+        free_response_senders="158883960107110@lid,628968376623",
+    )
+    from_efrain = _group_message(body="kwkwk", senderId="158883960107110@lid")
+    assert adapter._should_process_message(from_efrain) is True
+    # same message from someone else still requires a mention
+    from_other = _group_message(body="kwkwk", senderId="99999999999999@lid")
+    assert adapter._should_process_message(from_other) is False
+
+
+def test_free_response_sender_matches_bare_number():
+    adapter = _make_adapter(
+        require_mention=True,
+        group_policy="allowlist",
+        group_allow_from=["120363001234567890@g.us"],
+        free_response_senders="628968376623",
+    )
+    msg = _group_message(body="halo", senderId="628968376623@s.whatsapp.net")
+    assert adapter._should_process_message(msg) is True
 
 
