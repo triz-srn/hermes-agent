@@ -849,7 +849,7 @@ function outboundTargetAuthorized(chatId) {
   const target = String(chatId).replace(/@.*/, '').replace(/\D/g, '');
   return matchesAllowedUser(target, ALLOWED_USERS, SESSION_DIR);
 }
-app.use(['/send', '/edit', '/send-media', '/send-poll', '/send-location', '/typing'], (req, res, next) => {
+app.use(['/send', '/edit', '/delete', '/send-media', '/send-poll', '/send-location', '/typing'], (req, res, next) => {
   if (!outboundTargetAuthorized(req.body?.chatId)) {
     return res.status(403).json({ error: 'Outbound target is not authorized' });
   }
@@ -933,6 +933,28 @@ app.post('/edit', async (req, res) => {
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
+});
+
+// Delete (revoke for everyone) previously sent messages
+app.post('/delete', async (req, res) => {
+  if (!sock || connectionState !== 'connected') {
+    return res.status(503).json({ error: 'Not connected to WhatsApp' });
+  }
+  const { chatId, messageIds } = req.body || {};
+  if (!chatId || !Array.isArray(messageIds) || messageIds.length === 0) {
+    return res.status(400).json({ error: 'chatId and messageIds[] are required' });
+  }
+  const results = [];
+  for (const id of messageIds) {
+    try {
+      await sendWithTimeout(chatId, { delete: { remoteJid: chatId, fromMe: true, id } });
+      results.push({ id, ok: true });
+    } catch (err) {
+      results.push({ id, ok: false, error: err.message });
+    }
+    await sleep(400);
+  }
+  res.json({ success: true, results });
 });
 
 // Send media (image, video, document) natively
