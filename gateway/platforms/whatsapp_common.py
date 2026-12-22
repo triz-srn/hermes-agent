@@ -109,10 +109,25 @@ class WhatsAppBehaviorMixin:
             raw = _get_wsecret("WHATSAPP_FREE_RESPONSE_SENDERS", default="") or ""
         return self._coerce_allow_list(raw)
 
-    def _message_is_from_free_response_sender(self, data: Dict[str, Any]) -> bool:
-        senders = self._whatsapp_free_response_senders()
-        if not senders:
-            return False
+    def _whatsapp_mention_senders_by_chat(self) -> dict:
+        """Per-group allowlist of senders allowed to trigger a response.
+
+        extra ``mention_senders_by_chat``: ``{chatId: "id1,id2"}`` (or list). Groups not
+        listed keep the global mention rules. Used where a monitored group has many
+        non-authorized members who might type the bot name casually.
+        """
+        raw = self.config.extra.get("mention_senders_by_chat")
+        if not isinstance(raw, dict):
+            return {}
+        out = {}
+        for chat, senders in raw.items():
+            vals = self._coerce_allow_list(senders)
+            if vals:
+                out[str(chat).strip()] = vals
+        return out
+
+    @staticmethod
+    def _sender_candidates(data: Dict[str, Any]) -> set:
         cands = set()
         for key in ("senderId", "participant", "senderPn", "from"):
             val = str(data.get(key) or "").strip()
@@ -120,12 +135,22 @@ class WhatsAppBehaviorMixin:
                 cands.add(val)
                 if "@" in val:
                     cands.add(val.split("@", 1)[0])
+        return cands
+
+    @staticmethod
+    def _matches_sender_set(cands: set, allow: set) -> bool:
         wanted = set()
-        for s in senders:
+        for s in allow:
             wanted.add(s)
             if "@" in s:
                 wanted.add(s.split("@", 1)[0])
         return bool(cands & wanted)
+
+    def _message_is_from_free_response_sender(self, data: Dict[str, Any]) -> bool:
+        senders = self._whatsapp_free_response_senders()
+        if not senders:
+            return False
+        return self._matches_sender_set(self._sender_candidates(data), senders)
 
     @staticmethod
     def _coerce_allow_list(raw) -> set[str]:
@@ -327,12 +352,18 @@ class WhatsAppBehaviorMixin:
             return True
         if self._message_is_from_free_response_sender(data):
             return True
-        return (
+        triggered = (
             str(data.get("body") or "").strip().startswith("/")
             or self._message_is_reply_to_bot(data)
             or self._message_mentions_bot(data)
             or self._message_matches_mention_patterns(data)
         )
+        if not triggered:
+            return False
+        chat_senders = self._whatsapp_mention_senders_by_chat().get(chat_id)
+        if chat_senders and not self._matches_sender_set(self._sender_candidates(data), chat_senders):
+            return False
+        return True
 
     # ------------------------------------------------------------------ formatting
     def format_message(self, content: str) -> str:
