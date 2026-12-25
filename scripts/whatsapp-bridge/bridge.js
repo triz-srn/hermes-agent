@@ -1148,6 +1148,17 @@ app.post('/read', async (req, res) => {
 });
 
 // Chat info
+app.get('/groups', async (req, res) => {
+  if (!sock) return res.status(503).json({ error: 'not connected' });
+  try {
+    const groups = await sock.groupFetchAllParticipating();
+    const list = Object.values(groups).map((g) => ({ id: g.id, name: g.subject, size: (g.participants || []).length }));
+    return res.json({ success: true, groups: list });
+  } catch (err) {
+    return res.status(500).json({ error: err.message });
+  }
+});
+
 app.get('/chat/:id', async (req, res) => {
   const chatId = req.params.id;
   const isGroup = chatId.endsWith('@g.us');
