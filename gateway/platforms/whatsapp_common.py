@@ -126,6 +126,23 @@ class WhatsAppBehaviorMixin:
                 out[str(chat).strip()] = vals
         return out
 
+    def _whatsapp_free_response_senders_by_chat(self) -> dict:
+        """Per-group senders whose messages are processed without a mention.
+
+        extra ``free_response_senders_by_chat``: ``{chatId: "id1,id2"}`` (or list).
+        Unlike ``free_response_senders`` (global), the bypass only applies inside the
+        listed chat — a trusted sender's ordinary chatter elsewhere keeps the mention gate.
+        """
+        raw = self.config.extra.get("free_response_senders_by_chat")
+        if not isinstance(raw, dict):
+            return {}
+        out = {}
+        for chat, senders in raw.items():
+            vals = self._coerce_allow_list(senders)
+            if vals:
+                out[str(chat).strip()] = vals
+        return out
+
     @staticmethod
     def _sender_candidates(data: Dict[str, Any]) -> set:
         cands = set()
@@ -351,6 +368,9 @@ class WhatsAppBehaviorMixin:
         if chat_id in self._whatsapp_free_response_chats() or not self._whatsapp_require_mention():
             return True
         if self._message_is_from_free_response_sender(data):
+            return True
+        chat_free_senders = self._whatsapp_free_response_senders_by_chat().get(chat_id)
+        if chat_free_senders and self._matches_sender_set(self._sender_candidates(data), chat_free_senders):
             return True
         triggered = (
             str(data.get("body") or "").strip().startswith("/")

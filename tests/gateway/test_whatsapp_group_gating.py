@@ -6,7 +6,7 @@ from gateway.config import Platform, PlatformConfig, load_gateway_config
 
 def _make_adapter(require_mention=None, mention_patterns=None, free_response_chats=None,
                   dm_policy=None, allow_from=None, group_policy=None, group_allow_from=None,
-                  free_response_senders=None):
+                  free_response_senders=None, free_response_senders_by_chat=None):
     from plugins.platforms.whatsapp.adapter import WhatsAppAdapter
 
     extra = {}
@@ -18,6 +18,8 @@ def _make_adapter(require_mention=None, mention_patterns=None, free_response_cha
         extra["free_response_chats"] = free_response_chats
     if free_response_senders is not None:
         extra["free_response_senders"] = free_response_senders
+    if free_response_senders_by_chat is not None:
+        extra["free_response_senders_by_chat"] = free_response_senders_by_chat
     if dm_policy is not None:
         extra["dm_policy"] = dm_policy
     if allow_from is not None:
@@ -257,5 +259,23 @@ def test_free_response_sender_matches_bare_number():
     )
     msg = _group_message(body="halo", senderId="628968376623@s.whatsapp.net")
     assert adapter._should_process_message(msg) is True
+
+
+def test_free_response_senders_by_chat_is_scoped_to_that_chat():
+    """Per-chat sender bypass: trusted sender triggers only in the listed group."""
+    adapter = _make_adapter(
+        require_mention=True,
+        group_policy="allowlist",
+        group_allow_from=["120363001234567890@g.us", "120363001234567891@g.us"],
+        free_response_senders_by_chat={"120363001234567890@g.us": "32989761278108@lid,6281244007600"},
+    )
+    from_triz = _group_message(body="cek data dulu", senderId="32989761278108@lid")
+    assert adapter._should_process_message(from_triz) is True
+    # other members in the same group still need a mention
+    from_other = _group_message(body="halo", senderId="99999999999999@lid")
+    assert adapter._should_process_message(from_other) is False
+    # same trusted sender in another allowed group keeps the mention gate
+    elsewhere = _group_message(body="halo", chatId="120363001234567891@g.us", senderId="32989761278108@lid")
+    assert adapter._should_process_message(elsewhere) is False
 
 
